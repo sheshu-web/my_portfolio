@@ -1,0 +1,582 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Biram Sheshu -- Creative Advertising &amp; Visual Storytelling</title>
+    <meta
+      name="description"
+      content="Biram Sheshu — Creative advertiser turning bold ideas into unforgettable visual stories, AI-powered video ads, graphic design, and motion design."
+    />
+    <meta property="og:title" content="Biram Sheshu -- Creative Advertising & Visual Storytelling" />
+    <meta
+      property="og:description"
+      content="Biram Sheshu — Creative advertiser turning bold ideas into unforgettable visual stories, AI-powered video ads, graphic design, and motion design."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700;800;900&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+    <script>
+      // ===== LIVING PORTRAIT (Sheshu Character Sheet Engine) =====
+      // Slices the uploaded turnaround & expressions character sheet into pixel-aligned,
+      // background-removed sprites on a soft stretchy WebGL sheet with damped wave physics.
+      window.__initLivingPortrait = () => {
+        if (window.__faceEngine) return;
+
+        const SHEET_URL = '/assets/aistudio/Gemini_Generated_Image_7z2vdd7z2vdd7z2v_fc450eae.png';
+        const TEX_SIZE = innerWidth < 760 ? 512 : 640;
+
+        // Exact crop bounds & head center X measured from the 2720x1530 character sheet
+        const POSES = {
+          rest:      { x0: 120,  x1: 740,  y0: 178, y1: 763,  cx: 430,  flip: false },
+          threeqL:   { x0: 765,  x1: 1365, y0: 178, y1: 763,  cx: 1043, flip: false },
+          threeqR:   { x0: 765,  x1: 1365, y0: 178, y1: 763,  cx: 1043, flip: true  },
+          profileL:  { x0: 1410, x1: 1965, y0: 178, y1: 763,  cx: 1669, flip: false },
+          profileR:  { x0: 1410, x1: 1965, y0: 178, y1: 763,  cx: 1669, flip: true  },
+          upR:       { x0: 1990, x1: 2595, y0: 178, y1: 763,  cx: 2282, flip: false },
+          upL:       { x0: 1990, x1: 2595, y0: 178, y1: 763,  cx: 2282, flip: true  },
+          happy:     { x0: 120,  x1: 740,  y0: 846, y1: 1429, cx: 431,  flip: false },
+          thinking:  { x0: 765,  x1: 1365, y0: 846, y1: 1429, cx: 1017, flip: false },
+          thinkingL: { x0: 765,  x1: 1365, y0: 846, y1: 1429, cx: 1017, flip: true  },
+          surprised: { x0: 1385, x1: 1975, y0: 846, y1: 1429, cx: 1673, flip: false },
+          confident: { x0: 1995, x1: 2600, y0: 846, y1: 1429, cx: 2300, flip: false },
+        };
+
+        const OVER = 1.7, N = 72, M = N + 1, SPAN = OVER / N, ORIGIN = .5 - OVER / 2;
+        const WOBBLE = 2.3 * 2 * Math.PI, REACH = .085 / SPAN, C = REACH * WOBBLE, GAMMA = 2 * .14 * WOBBLE, NU = .2 * C;
+
+        const wrap = document.getElementById('magnetWrap'), canvas = document.getElementById('faceGl'), layer = document.getElementById('faceProps');
+        const fly = document.getElementById('faceFly'), hand = document.getElementById('faceHand');
+        if (!wrap || !canvas || !layer || !fly || !hand) return;
+        const gl = canvas.getContext('webgl', {alpha: true, premultipliedAlpha: true, antialias: true});
+        if (!gl) return;
+        window.__faceEngine = true;
+        const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+        const VS = `attribute vec2 a, d; attribute float s; varying vec2 vUv; varying float vS;
+          uniform vec2 lean; uniform float overS;
+          void main(){ vUv = a; vS = s; vec2 p = a + d + lean; gl_Position = vec4(vec2(p.x-.5, .5-p.y)*2./overS, 0., 1.); }`;
+        const FS = `precision highp float; varying vec2 vUv; varying float vS;
+          uniform sampler2D faceA, faceB;
+          uniform float fade;
+          void main(){
+            if(vUv.x<0.||vUv.y<0.||vUv.x>1.||vUv.y>1.){ gl_FragColor = vec4(0.); return; }
+            vec4 c = mix(texture2D(faceA,vUv), texture2D(faceB,vUv), fade);
+            if(c.a<.004){ gl_FragColor = vec4(0.); return; }
+            gl_FragColor = vec4(c.rgb*vS, c.a);
+          }`;
+        const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(o)); return o; };
+        const pr = gl.createProgram();
+        gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS));
+        gl.linkProgram(pr); gl.useProgram(pr);
+        const U = {over_: gl.getUniformLocation(pr, 'overS')};
+        for (const n of ['lean', 'faceA', 'faceB', 'fade']) U[n] = gl.getUniformLocation(pr, n);
+        gl.uniform1f(U.over_, OVER);
+        gl.uniform1i(U.faceA, 0); gl.uniform1i(U.faceB, 1);
+
+        // ---- the sheet: a damped wave equation on the displacement of each node ----
+        const count = M * M, ux = new Float32Array(count), uy = new Float32Array(count), vx = new Float32Array(count), vy = new Float32Array(count);
+        const rest = new Float32Array(count * 2), dyn = new Float32Array(count * 3);
+        const sx = new Float32Array(count), sy = new Float32Array(count);
+        for (let j = 0, k = 0; j < M; j++) for (let i = 0; i < M; i++) { rest[k++] = ORIGIN + i * SPAN; rest[k++] = ORIGIN + j * SPAN; }
+        const idx = new Uint16Array(N * N * 6);
+        for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * M + i, b = a + 1, c = a + M, d = c + 1; idx[k++] = a; idx[k++] = c; idx[k++] = b; idx[k++] = b; idx[k++] = c; idx[k++] = d; }
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, rest, gl.STATIC_DRAW);
+        const aa = gl.getAttribLocation(pr, 'a'); gl.enableVertexAttribArray(aa); gl.vertexAttribPointer(aa, 2, gl.FLOAT, false, 0, 0);
+        const dynBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf); gl.bufferData(gl.ARRAY_BUFFER, dyn, gl.DYNAMIC_DRAW);
+        const ad = gl.getAttribLocation(pr, 'd'), as = gl.getAttribLocation(pr, 's');
+        gl.enableVertexAttribArray(ad); gl.vertexAttribPointer(ad, 2, gl.FLOAT, false, 12, 0);
+        gl.enableVertexAttribArray(as); gl.vertexAttribPointer(as, 1, gl.FLOAT, false, 12, 8);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+        gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.clearColor(0, 0, 0, 0);
+
+        let brush = null;
+        function takeHold(u, v, radius = .22) {
+          const list = [];
+          for (let k = 0; k < count; k++) {
+            const dx = rest[k * 2] + ux[k] - u, dy = rest[k * 2 + 1] + uy[k] - v, w = Math.exp(-(dx * dx + dy * dy) / (radius * radius));
+            if (w > .02) list.push([k, w, ux[k], uy[k]]);
+          }
+          brush = {u, v, list, px: 0, py: 0};
+        }
+
+        const GAP = SPAN * .34, lineA = new Float32Array(M), lineB = new Float32Array(M), lineP = new Float32Array(M);
+        function order(start, stride, field, base) {
+          for (let i = 0; i < M; i++) { const k = start + i * stride; lineP[i] = base[k] + field[k]; }
+          lineA[0] = lineP[0]; for (let i = 1; i < M; i++) lineA[i] = Math.max(lineP[i], lineA[i - 1] + GAP);
+          lineB[N] = lineP[N]; for (let i = N - 1; i >= 0; i--) lineB[i] = Math.min(lineP[i], lineB[i + 1] - GAP);
+          for (let i = 0; i < M; i++) { const k = start + i * stride; field[k] = (lineA[i] + lineB[i]) / 2 - base[k]; }
+        }
+        const restX = new Float32Array(count), restY = new Float32Array(count);
+        for (let k = 0; k < count; k++) { restX[k] = rest[k * 2]; restY[k] = rest[k * 2 + 1]; }
+        function untangle() {
+          for (let pass = 0; pass < 2; pass++) {
+            for (let j = 0; j < M; j++) order(j * M, 1, sx, restX);
+            for (let i = 0; i < M; i++) order(i, M, sy, restY);
+          }
+        }
+
+        const H = 1 / 240; let simLeft = 0;
+        function step(dt) {
+          const c2 = C * C, wo2 = WOBBLE * WOBBLE;
+          for (let j = 1; j < N; j++) for (let i = 1; i < N; i++) {
+            const k = j * M + i, l = k - 1, r = k + 1, t = k - M, b = k + M;
+            const lx = ux[l] + ux[r] + ux[t] + ux[b] - 4 * ux[k], ly = uy[l] + uy[r] + uy[t] + uy[b] - 4 * uy[k];
+            const lvx = vx[l] + vx[r] + vx[t] + vx[b] - 4 * vx[k], lvy = vy[l] + vy[r] + vy[t] + vy[b] - 4 * vy[k];
+            vx[k] += (c2 * lx - wo2 * ux[k] - GAMMA * vx[k] + NU * lvx) * dt;
+            vy[k] += (c2 * ly - wo2 * uy[k] - GAMMA * vy[k] + NU * lvy) * dt;
+          }
+          if (brush) for (const [k, w, u0, v0] of brush.list) {
+            const K = 3000 * w, D = 90 * w;
+            vx[k] += ((u0 + brush.px * w - ux[k]) * K - vx[k] * D) * dt;
+            vy[k] += ((v0 + brush.py * w - uy[k]) * K - vy[k] * D) * dt;
+          }
+          for (let k = 0; k < count; k++) { ux[k] += vx[k] * dt; uy[k] += vy[k] * dt; }
+        }
+        function poke(u, v, dx, dy, radius = .09) {
+          for (let k = 0; k < count; k++) {
+            const ax = rest[k * 2] - u, ay = rest[k * 2 + 1] - v, w = Math.exp(-(ax * ax + ay * ay) / (radius * radius));
+            vx[k] += dx * w; vy[k] += dy * w;
+          }
+        }
+
+        // ---- Sprite extraction & edge flood-fill background removal ----
+        const tex = {};
+        const param = () => {
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        };
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+
+        function uploadCanvas(name, srcCanvas) {
+          const t = gl.createTexture();
+          gl.activeTexture(gl.TEXTURE5);
+          gl.bindTexture(gl.TEXTURE_2D, t);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, srcCanvas);
+          param();
+          tex[name] = t;
+        }
+
+        // Remove cream studio background & horizontal guide lines using edge BFS so eyes/teeth stay untouched
+        function extractPoseCanvas(sheetImg, spec) {
+          const cw = spec.x1 - spec.x0;
+          const ch = spec.y1 - spec.y0;
+          const work = document.createElement('canvas');
+          work.width = cw;
+          work.height = ch;
+          const wctx = work.getContext('2d', {willReadFrequently: true});
+          wctx.drawImage(sheetImg, spec.x0, spec.y0, cw, ch, 0, 0, cw, ch);
+
+          const imgData = wctx.getImageData(0, 0, cw, ch);
+          const data = imgData.data;
+          const total = cw * ch;
+          const bg = new Uint8Array(total);
+          const queue = new Int32Array(total);
+          let head = 0, tail = 0;
+
+          const isBgLike = (idx4) => {
+            const r = data[idx4], g = data[idx4 + 1], b = data[idx4 + 2];
+            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            const sat = Math.max(r, g, b) - Math.min(r, g, b);
+            return lum > 184 && sat < 30;
+          };
+
+          const seed = (x, y) => {
+            const p = y * cw + x;
+            if (!bg[p] && isBgLike(p * 4)) {
+              bg[p] = 1;
+              queue[tail++] = p;
+            }
+          };
+
+          for (let x = 0; x < cw; x++) { seed(x, 0); seed(x, ch - 1); }
+          for (let y = 0; y < ch; y++) { seed(0, y); seed(cw - 1, y); }
+
+          while (head < tail) {
+            const p = queue[head++];
+            const x = p % cw, y = (p - x) / cw;
+            if (x > 0) { const n = p - 1; if (!bg[n] && isBgLike(n * 4)) { bg[n] = 1; queue[tail++] = n; } }
+            if (x < cw - 1) { const n = p + 1; if (!bg[n] && isBgLike(n * 4)) { bg[n] = 1; queue[tail++] = n; } }
+            if (y > 0) { const n = p - cw; if (!bg[n] && isBgLike(n * 4)) { bg[n] = 1; queue[tail++] = n; } }
+            if (y < ch - 1) { const n = p + cw; if (!bg[n] && isBgLike(n * 4)) { bg[n] = 1; queue[tail++] = n; } }
+          }
+
+          // Clear exterior background pixels
+          for (let p = 0; p < total; p++) {
+            if (bg[p]) data[p * 4 + 3] = 0;
+          }
+
+          // Soft 2-pass fringe anti-aliasing & halo removal along outer silhouette
+          for (let pass = 0; pass < 2; pass++) {
+            const nextBg = new Uint8Array(bg);
+            for (let y = 1; y < ch - 1; y++) {
+              for (let x = 1; x < cw - 1; x++) {
+                const p = y * cw + x;
+                if (bg[p]) continue;
+                const touchesBg = bg[p - 1] || bg[p + 1] || bg[p - cw] || bg[p + cw];
+                if (!touchesBg) continue;
+                const i4 = p * 4;
+                const r = data[i4], g = data[i4 + 1], b = data[i4 + 2];
+                const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+                const sat = Math.max(r, g, b) - Math.min(r, g, b);
+                if (lum > 165 && sat < 36) {
+                  data[i4 + 3] = 0;
+                  nextBg[p] = 1;
+                } else if (lum > 125 && sat < 34) {
+                  const factor = Math.max(0, Math.min(1, (175 - lum) / 55));
+                  data[i4 + 3] = Math.round(data[i4 + 3] * factor);
+                  // Darken residual cream fringe toward dark studio tone
+                  data[i4] = Math.round(r * (0.45 + 0.55 * factor));
+                  data[i4 + 1] = Math.round(g * (0.45 + 0.55 * factor));
+                  data[i4 + 2] = Math.round(b * (0.45 + 0.55 * factor));
+                }
+              }
+            }
+            bg.set(nextBg);
+          }
+
+          // Gentle bottom chest fade so torso floats cleanly on #0C0C0C
+          const fadeStart = Math.floor(ch * 0.85);
+          for (let y = fadeStart; y < ch; y++) {
+            const t = (y - fadeStart) / (ch - fadeStart);
+            const alphaMul = Math.cos(t * Math.PI * 0.5);
+            for (let x = 0; x < cw; x++) {
+              const i4 = (y * cw + x) * 4;
+              data[i4 + 3] = Math.round(data[i4 + 3] * alphaMul * alphaMul);
+            }
+          }
+
+          wctx.putImageData(imgData, 0, 0);
+
+          // Place head-aligned into square TEX_SIZE x TEX_SIZE canvas
+          const out = document.createElement('canvas');
+          out.width = TEX_SIZE;
+          out.height = TEX_SIZE;
+          const octx = out.getContext('2d');
+
+          const targetH = TEX_SIZE * 0.84;
+          const scale = targetH / ch;
+          const drawW = cw * scale;
+          const drawH = ch * scale;
+          const localHeadCx = (spec.cx - spec.x0) * scale;
+          const dy = TEX_SIZE * 0.11;
+
+          octx.save();
+          if (spec.flip) {
+            octx.translate(TEX_SIZE, 0);
+            octx.scale(-1, 1);
+          }
+          const dx = TEX_SIZE * 0.5 - localHeadCx;
+          octx.drawImage(work, dx, dy, drawW, drawH);
+          octx.restore();
+
+          return out;
+        }
+
+        function hitMap(srcCanvas) {
+          const a = document.createElement('canvas'); a.width = a.height = 128;
+          const ac = a.getContext('2d', {willReadFrequently: true});
+          ac.drawImage(srcCanvas, 0, 0, 128, 128);
+          alphaMap = ac.getImageData(0, 0, 128, 128).data;
+        }
+
+        // ---- Interactive acts & zones ----
+        const SPOT = {nose: [.5, .45], brow: [.5, .32], cheekR: [.62, .48], cheekL: [.38, .48], mouth: [.5, .54]};
+        const ACTS = {
+          lookAround: [['threeqL', 70, 750], ['upL', 70, 620], ['upR', 70, 680], ['threeqR', 70, 750], ['rest', 70, 320]],
+          ponder: [['thinking', 70, 1200], ['upR', 70, 800], ['happy', 70, 950], ['confident', 70, 700]],
+          vibe: [['confident', 70, 1000], ['happy', 70, 900], ['rest', 70, 400]],
+          fly: 'fly',
+          tug: 'tug'
+        };
+        const ROTATION = ['lookAround', 'ponder', 'fly', 'vibe', 'tug'];
+        const CYCLE_EXPRESSIONS = ['confident', 'happy', 'thinking', 'rest'];
+
+        const ZONES = {
+          hover: {eyeL: 'surprised', eyeR: 'surprised', nose: 'surprised', mouth: 'happy', chin: 'thinking'},
+          tap: {brow: 'thinking', eyeL: 'surprised', eyeR: 'surprised', nose: 'surprised', mouth: 'happy', cheek: 'happy', chin: 'thinking', body: 'confident'}
+        };
+        const zoneAt = (u, v) => {
+          if (v > .66) return 'body';
+          const a = (u - .5) / .20, b = (v - .42) / .26;
+          if (a * a + b * b > 1 || v < .20) return 'hair';
+          if (v < .36) return 'brow';
+          if (Math.abs(v - .42) < .05 && u > .35 && u < .46) return 'eyeL';
+          if (Math.abs(v - .42) < .05 && u > .54 && u < .65) return 'eyeR';
+          if (Math.abs(u - .5) < .055 && v < .51) return 'nose';
+          if (v >= .51 && v < .59 && Math.abs(u - .5) < .10) return 'mouth';
+          return v >= .59 ? 'chin' : 'cheek';
+        };
+
+        // state
+        let ready = false, alphaMap = null, tStart = 0, last = performance.now();
+        let mx = 0, my = 0, pu = .5, pv = .5, onHead = false, zone = null, zoneSince = 0;
+        let lastInput = -1e9, awake = false, pressed = false, downAt = 0, downU = 0, downV = 0, lastX = 0, lastY = 0, speed = 0, shake = 0;
+        let moodFace = null, moodUntil = 0, pulls = [], lookAt = null;
+        let act = null, actI = 0, actT = 0, rotation = [], nextIdle = 28000;
+        let faceA = 'rest', faceB = 'rest', fadeT = 0, fadeMs = 1;
+        let logical = 'rest', logicalMs = 70, gazePose = 'rest';
+        let leanX = 0, leanY = 0, lvX = 0, lvY = 0, wantLean = [0, 0];
+        let hairTapI = -1;
+
+        const setFace = (n, ms) => { logical = n; logicalMs = ms; };
+        function show(n, ms, now) {
+          if (!tex[n] || n === faceB) return;
+          faceA = (now - fadeT) / fadeMs > .5 ? faceB : faceA; faceB = n; fadeT = now; fadeMs = Math.min(70, Math.max(1, ms));
+        }
+
+        function gazeFor(dx, dy) {
+          if (Math.hypot(dx, dy) < .14) return 'rest';
+          if (dy < -.12 && dx > .10) return 'upR';
+          if (dy < -.12 && dx < -.10) return 'upL';
+          if (dx < -.48) return 'profileL';
+          if (dx < -.15) return 'threeqL';
+          if (dx > .48) return 'profileR';
+          if (dx > .15) return 'threeqR';
+          if (dy > .22) return 'confident';
+          return 'rest';
+        }
+
+        function startAct(name, now) {
+          endAct();
+          const a = ACTS[name];
+          if (a === 'fly') act = flyAct(); else if (a === 'tug') act = tugAct(); else act = a;
+          actI = -1; actT = now; advance(now);
+        }
+        function endAct() {
+          act = null; fly.style.opacity = 0; hand.style.opacity = 0; lookAt = null;
+          if (handHeld) { handHeld = false; brush = null; }
+        }
+        function advance(now) {
+          actI++;
+          if (!act || actI >= act.length) { endAct(); return; }
+          const [pose, fade, , x] = act[actI]; actT = now;
+          setFace(pose, fade);
+          if (x) {
+            if (x.jolt) poke(...x.jolt);
+            wantLean = x.lean || [0, 0];
+            if (x.call) x.call(now);
+          } else wantLean = [0, 0];
+        }
+
+        let handHeld = false, handFrom = [1.4, .9], handTo = [1.4, .9], flyFrom = [1.4, 0], flyTo = [1.4, 0], moveT = 0, moveMs = 1, handGrip = false;
+        const place = (el, u, v) => { el.style.left = ((u - .5) * 100 + 50) + '%'; el.style.top = ((v - .5) * 100 + 50) + '%'; };
+        const moveHand = (u, v, ms) => (now) => { handFrom = handTo; handTo = [u, v]; moveT = now; moveMs = ms; };
+        const moveFly = (u, v, ms) => (now) => { flyFrom = flyTo; flyTo = [u, v]; moveT = now; moveMs = ms; };
+
+        function flyAct() {
+          flyTo = [1.35, .02]; fly.style.opacity = 1; lookAt = () => flyPos;
+          const hop = (u, v, ms) => ['rest', 55, ms, {call: moveFly(u, v, ms * .9)}];
+          return [
+            hop(.90, .20, 620), hop(.12, .30, 680), hop(.88, .55, 620), hop(...SPOT.nose, 540),
+            ['surprised', 65, 900, {jolt: [.5, .45, 0, .28, .06]}],
+            ['thinking', 70, 520, {call: moveFly(.5, .22, 340)}],
+            ['happy', 70, 720, {call: moveFly(1.5, -.35, 620)}],
+            ['confident', 70, 600]
+          ];
+        }
+        function tugAct() {
+          handTo = [1.3, .86]; hand.style.opacity = 1; hand.classList.remove('shut');
+          const g = (u, v, ms, face, grip) => [face, 70, ms, {call: now => { moveHand(u, v, ms * .8)(now); handGrip = grip; }}];
+          return [
+            g(...SPOT.cheekR, 760, 'threeqR', false),
+            g(...SPOT.cheekR, 240, 'surprised', 'on'),
+            g(.90, .44, 620, 'surprised', 'pull'),
+            g(.82, .50, 240, 'surprised', 'pull'),
+            g(.93, .42, 240, 'surprised', 'pull'),
+            g(1.4, .22, 950, 'thinking', 'off'),
+            ['confident', 70, 680]
+          ];
+        }
+
+        // ---- input ----
+        const toUv = (x, y) => { const r = canvas.getBoundingClientRect(); return [((x - r.left) / r.width - .5) * OVER + .5, ((y - r.top) / r.height - .5) * OVER + .5]; };
+        const solid = (u, v) => alphaMap && u >= 0 && v >= 0 && u < 1 && v < 1 && alphaMap[((v * 128 | 0) * 128 + (u * 128 | 0)) * 4 + 3] > 35;
+        function wake(now) { lastInput = now; if (!awake) awake = true; nextIdle = 28000 + Math.random() * 14000; }
+
+        addEventListener('pointermove', e => {
+          const now = performance.now();
+          const dx = e.clientX - lastX, dy = e.clientY - lastY; lastX = e.clientX; lastY = e.clientY;
+          mx = e.clientX; my = e.clientY; [pu, pv] = toUv(mx, my);
+          speed += Math.hypot(dx, dy) * .004;
+          wake(now);
+          if (act && !pressed) endAct();
+          onHead = solid(pu, pv);
+          const z = onHead ? zoneAt(pu, pv) : null;
+          if (z !== zone) { zone = z; zoneSince = now; }
+          wrap.style.cursor = pressed ? 'grabbing' : onHead ? 'grab' : '';
+          if (onHead && !pressed) poke(pu, pv, dx * .00035, dy * .00035, .07);
+          if (pressed && brush) {
+            let px = pu - brush.u, py = pv - brush.v; const L = Math.hypot(px, py), lim = .24;
+            if (L > 0) { const k = lim * (1 - Math.exp(-L / lim)) / L; px *= k; py *= k; }
+            brush.px = px; brush.py = py;
+          }
+        });
+        wrap.addEventListener('pointerdown', e => {
+          const now = performance.now(), [u, v] = toUv(e.clientX, e.clientY);
+          if (!solid(u, v)) return;
+          wake(now); endAct(); pressed = true; downAt = now; downU = u; downV = v; takeHold(u, v);
+          moodFace = null; wrap.setPointerCapture(e.pointerId); e.preventDefault();
+        });
+        function release() {
+          if (!pressed) return;
+          const now = performance.now(), L = Math.hypot(brush.px, brush.py), z = zoneAt(downU, downV), held = now - downAt;
+          pressed = false; brush = null; wrap.style.cursor = onHead ? 'grab' : '';
+          pulls = pulls.filter(t => now - t < 14000);
+          if (L < .03 && held < 380) {
+            if (z === 'hair') {
+              hairTapI = (hairTapI + 1) % CYCLE_EXPRESSIONS.length;
+              moodFace = CYCLE_EXPRESSIONS[hairTapI];
+              moodUntil = now + 1800;
+            } else {
+              moodFace = ZONES.tap[z] || 'happy';
+              moodUntil = now + 1300;
+            }
+            poke(downU, downV, 0, .5, .06);
+            return;
+          }
+          pulls.push(now);
+          const n = pulls.length;
+          moodFace = n >= 5 ? 'surprised' : L > .14 ? 'thinking' : 'confident';
+          moodUntil = now + (n >= 5 ? 2000 : 900 + L * 2200);
+        }
+        addEventListener('pointerup', release); addEventListener('pointercancel', release);
+        addEventListener('pointerleave', () => { zone = null; });
+        document.querySelectorAll('.contact-btn').forEach(b => {
+          b.addEventListener('pointerenter', () => { moodFace = 'happy'; moodUntil = performance.now() + 1e7; });
+          b.addEventListener('pointerleave', () => { moodFace = 'confident'; moodUntil = performance.now() + 900; });
+        });
+        let lastScroll = scrollY, scrollUntil = 0;
+        addEventListener('scroll', () => { const n = performance.now(); if (Math.abs(scrollY - lastScroll) > 2) { scrollUntil = n + 500; lastScroll = scrollY; } wake(n); }, {passive: true});
+
+        let flyPos = [1.4, 0], visible = true;
+        new IntersectionObserver(es => { visible = es[0].isIntersecting; }, {threshold: 0}).observe(canvas);
+        new ResizeObserver(() => {
+          const r = Math.min(devicePixelRatio || 1, 2), b = canvas.getBoundingClientRect();
+          canvas.width = b.width * r; canvas.height = b.height * r;
+          gl.viewport(0, 0, canvas.width, canvas.height);
+        }).observe(canvas);
+
+        function frame(now) {
+          requestAnimationFrame(frame);
+          const dt = Math.min(.04, (now - last) / 1000); last = now;
+          if (!ready || !visible) return;
+          const f = r => 1 - Math.exp(-dt * r);
+
+          speed *= Math.exp(-dt * 6); shake += ((speed > 1.5 ? 1 : 0) - shake) * f(speed > 1.5 ? 1.2 : .9);
+
+          if (act) { if (now - actT > act[actI][2]) advance(now); }
+          else if (!reduced && !pressed && tStart && now - Math.max(lastInput, tStart) > nextIdle) {
+            if (!rotation.length) rotation = [...ROTATION];
+            startAct(rotation.shift(), now); lastInput = now; nextIdle = 28000 + Math.random() * 14000;
+            if (!awake) wake(now);
+          }
+
+          const mk = Math.min(1, (now - moveT) / moveMs), me = mk * mk * (3 - 2 * mk);
+          flyPos = [
+            flyFrom[0] + (flyTo[0] - flyFrom[0]) * me + Math.sin(now * .02) * .012 * (1 - (mk >= 1 ? .85 : 0)),
+            flyFrom[1] + (flyTo[1] - flyFrom[1]) * me + Math.cos(now * .027) * .012 * (1 - (mk >= 1 ? .85 : 0))
+          ];
+          place(fly, flyPos[0], flyPos[1]);
+          const hp = [handFrom[0] + (handTo[0] - handFrom[0]) * me, handFrom[1] + (handTo[1] - handFrom[1]) * me];
+          place(hand, hp[0], hp[1]);
+          if (handGrip === 'on' && !handHeld) { takeHold(hp[0], hp[1], .22); handHeld = true; hand.classList.add('shut'); handGrip = 'pull'; }
+          if (handHeld && brush) { brush.px = hp[0] - brush.u; brush.py = hp[1] - brush.v; }
+          if (handGrip === 'off' && handHeld) { handHeld = false; brush = null; hand.classList.remove('shut'); handGrip = false; }
+
+          let want = 'rest';
+          const pull = brush ? Math.hypot(brush.px, brush.py) : 0;
+          if (act) want = null;
+          else if (pressed) want = pull > .03 ? 'surprised' : 'rest';
+          else if (moodFace && now < moodUntil) want = moodFace;
+          else if (shake > .55) want = 'surprised';
+          else if (zone && now - zoneSince > 80 && ZONES.hover[zone]) want = ZONES.hover[zone];
+          if (want) setFace(want, 70);
+
+          if (logical === 'rest') {
+            if (lookAt) {
+              const p = lookAt();
+              gazePose = gazeFor(p[0] - .5, p[1] - .44);
+            } else if (now < scrollUntil) {
+              gazePose = 'confident';
+            } else if (awake) {
+              gazePose = gazeFor(pu - .5, pv - .44);
+            } else {
+              gazePose = 'rest';
+            }
+            show(gazePose, 70, now);
+          } else {
+            show(logical, logicalMs, now);
+          }
+
+          const tx = (pressed || handHeld ? (brush ? brush.px * .16 : 0) : awake ? (pu - .5) * .016 : 0) + wantLean[0] + Math.sin(now * .0009) * .0018;
+          const ty = (pressed || handHeld ? (brush ? brush.py * .16 : 0) : awake ? (pv - .44) * .011 : 0) + wantLean[1] + Math.sin(now * .0013) * .0024;
+          lvX += ((tx - leanX) * 70 - lvX * 8) * dt; lvY += ((ty - leanY) * 70 - lvY * 8) * dt;
+          leanX += lvX * dt; leanY += lvY * dt;
+
+          simLeft += dt;
+          let steps = 0;
+          while (simLeft >= H && steps < 9) { step(H); simLeft -= H; steps++; }
+          if (steps === 9) simLeft = 0;
+          for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) {
+            const k = j * M + i, edge = i === 0 || j === 0 || i === N || j === N;
+            sx[k] = edge ? ux[k] : (ux[k] * 4 + ux[k - 1] + ux[k + 1] + ux[k - M] + ux[k + M]) / 8;
+            sy[k] = edge ? uy[k] : (uy[k] * 4 + uy[k - 1] + uy[k + 1] + uy[k - M] + uy[k + M]) / 8;
+          }
+          untangle();
+          for (let k = 0, o = 0; k < count; k++) {
+            dyn[o++] = sx[k]; dyn[o++] = sy[k];
+            const r = k % M, c = k / M | 0;
+            let sh = 1;
+            if (r > 0 && r < N && c > 0 && c < N) sh = Math.max(.86, Math.min(1.16, 1 - ((sx[k + 1] - sx[k - 1]) + (sy[k + M] - sy[k - M])) * 1.8));
+            dyn[o++] = sh;
+          }
+          gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, dyn);
+
+          gl.clear(gl.COLOR_BUFFER_BIT);
+          gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex[faceA] || tex.rest);
+          gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tex[faceB] || tex.rest);
+          gl.uniform1f(U.fade, Math.min(1, (now - fadeT) / fadeMs));
+          gl.uniform2f(U.lean, leanX, leanY);
+          gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0);
+        }
+
+        const sheetImg = new Image();
+        sheetImg.onload = () => {
+          const restCanvas = extractPoseCanvas(sheetImg, POSES.rest);
+          uploadCanvas('rest', restCanvas);
+          hitMap(restCanvas);
+          const fb = document.getElementById('faceFallback');
+          if (fb) fb.style.visibility = 'hidden';
+          ready = true;
+          tStart = performance.now();
+          requestAnimationFrame(frame);
+
+          // Extract remaining poses across animation frames so startup stays instant
+          const keys = Object.keys(POSES).filter(k => k !== 'rest');
+          let idxPose = 0;
+          const nextPose = () => {
+            if (idxPose >= keys.length) return;
+            const k = keys[idxPose++];
+            uploadCanvas(k, extractPoseCanvas(sheetImg, POSES[k]));
+            requestAnimationFrame(nextPose);
+          };
+          requestAnimationFrame(nextPose);
+        };
+        sheetImg.src = SHEET_URL;
+      };
+      if (document.getElementById('faceGl')) window.__initLivingPortrait();
+    </script>
+  </body>
+</html>
