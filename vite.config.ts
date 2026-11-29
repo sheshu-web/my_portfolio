@@ -5,7 +5,8 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
-  return {
+  return { 
+    base: '/my_portfolio/',
     plugins: [
       react(),
       tailwindcss(),
